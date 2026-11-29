@@ -1,0 +1,127 @@
+package config
+
+import (
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Config struct {
+	ServiceName, ServiceVersion, OTLPProtocol, Sampler                         string
+	SamplingRatio                                                              float64
+	HTTPAddr, DatabaseURL                                                      string
+	LogLevel                                                                   slog.Level
+	ShutdownTimeout, ReadTimeout, ReadHeaderTimeout, WriteTimeout, IdleTimeout time.Duration
+	ConnectTimeout, QueryTimeout, MaxConnLifetime                              time.Duration
+	MaxConns, MinConns                                                         int32
+}
+
+func Load() (Config, error) {
+	var c Config
+	var err error
+	if c.HTTPAddr, err = required("HTTP_ADDR"); err != nil {
+		return c, err
+	}
+	if _, _, err = net.SplitHostPort(c.HTTPAddr); err != nil {
+		return c, fmt.Errorf("HTTP_ADDR: %w", err)
+	}
+	if c.DatabaseURL, err = required("DATABASE_URL"); err != nil {
+		return c, err
+	}
+	level, err := required("LOG_LEVEL")
+	if err != nil {
+		return c, err
+	}
+	if err = c.LogLevel.UnmarshalText([]byte(level)); err != nil {
+		return c, fmt.Errorf("LOG_LEVEL: %w", err)
+	}
+	durations := map[string]*time.Duration{
+		"SHUTDOWN_TIMEOUT":           &c.ShutdownTimeout,
+		"HTTP_READ_TIMEOUT":          &c.ReadTimeout,
+		"HTTP_READ_HEADER_TIMEOUT":   &c.ReadHeaderTimeout,
+		"HTTP_WRITE_TIMEOUT":         &c.WriteTimeout,
+		"HTTP_IDLE_TIMEOUT":          &c.IdleTimeout,
+		"DATABASE_CONNECT_TIMEOUT":   &c.ConnectTimeout,
+		"DATABASE_QUERY_TIMEOUT":     &c.QueryTimeout,
+		"DATABASE_MAX_CONN_LIFETIME": &c.MaxConnLifetime,
+	}
+	for name, dest := range durations {
+		value, e := required(name)
+		if e != nil {
+			return c, e
+		}
+		*dest, e = time.ParseDuration(value)
+		if e != nil || *dest <= 0 {
+			return c, fmt.Errorf("%s must be a positive duration", name)
+		}
+	}
+	for name, dest := range map[string]*int32{"DATABASE_MAX_CONNS": &c.MaxConns, "DATABASE_MIN_CONNS": &c.MinConns} {
+		value, e := required(name)
+		if e != nil {
+			return c, e
+		}
+		n, e := strconv.ParseInt(value, 10, 32)
+		if e != nil || n < 0 {
+			return c, fmt.Errorf("%s must be a non-negative int32", name)
+		}
+		*dest = int32(n)
+	}
+	if c.MaxConns == 0 || c.MinConns > c.MaxConns {
+		return c, fmt.Errorf("pool requires 0 <= DATABASE_MIN_CONNS <= DATABASE_MAX_CONNS and max > 0")
+	}
+
+	if err = loadTelemetry(&c); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+func required(name string) (string, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return "", fmt.Errorf("%s is required", name)
+	}
+	return v, nil
+}
+
+func loadTelemetry(c *Config) error {
+	var err error
+	if c.ServiceName, err = required("OTEL_SERVICE_NAME"); err != nil {
+		return err
+	}
+	if c.ServiceVersion, err = required("SERVICE_VERSION"); err != nil {
+		return err
+	}
+	if _, err = required("OTEL_EXPORTER_OTLP_ENDPOINT"); err != nil {
+		return err
+	}
+	if c.OTLPProtocol, err = required("OTEL_EXPORTER_OTLP_PROTOCOL"); err != nil {
+		return err
+	}
+	if c.OTLPProtocol != "grpc" && c.OTLPProtocol != "http/protobuf" {
+		return fmt.Errorf("unsupported OTEL_EXPORTER_OTLP_PROTOCOL")
+	}
+	if c.Sampler, err = required("OTEL_TRACES_SAMPLER"); err != nil {
+		return err
+	}
+	switch c.Sampler {
+	case "always_on", "always_off", "parentbased_always_on", "parentbased_always_off", "traceidratio", "parentbased_traceidratio":
+	default:
+		return fmt.Errorf("unsupported OTEL_TRACES_SAMPLER")
+	}
+	if c.Sampler == "traceidratio" || c.Sampler == "parentbased_traceidratio" {
+		value, e := required("OTEL_TRACES_SAMPLER_ARG")
+		if e != nil {
+			return e
+		}
+		c.SamplingRatio, e = strconv.ParseFloat(value, 64)
+		if e != nil || !(c.SamplingRatio >= 0 && c.SamplingRatio <= 1) {
+			return fmt.Errorf("OTEL_TRACES_SAMPLER_ARG must be between zero and one")
+		}
+	}
+
+	return nil
+}
