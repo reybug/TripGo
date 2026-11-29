@@ -1,4 +1,4 @@
-package trip
+package transaction
 
 import (
 	"context"
@@ -7,13 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-type TxManager interface {
-	Do(ctx context.Context, fn func(ctx context.Context) error) error
-}
 
 type txKey struct{}
 
@@ -53,14 +48,7 @@ func (m *Manager) Do(ctx context.Context, fn func(context.Context) error) (err e
 	return nil
 }
 
-type executor interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-func (r *Repository) executor(ctx context.Context) executor {
-	if tx, ok := ctx.Value(txKey{}).(pgx.Tx); ok {
-		return tx
-	}
-	return r.pool
+func FromContext(ctx context.Context) (pgx.Tx, bool) {
+	tx, ok := ctx.Value(txKey{}).(pgx.Tx)
+	return tx, ok
 }
