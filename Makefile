@@ -7,8 +7,9 @@ export
 .PHONY: generate build run migrate migrate-down migrate-status test test-integration lint fmt tools-check
 
 generate:
-	go tool oapi-codegen -generate types,chi-server,spec -include-operation-ids createTrip,getTrip,finishTrip,health,ready -package api -o internal/generated/api.gen.go contracts/openapi/trip-service.openapi.yaml
-	go generate ./internal/usecase/... ./internal/http/...
+	go tool oapi-codegen -generate types,chi-server,spec -include-operation-ids createTrip,getTrip,finishTrip,health,ready,createTripPosition,listTripPositions -package api -o internal/generated/api.gen.go contracts/openapi/trip-service.openapi.yaml
+	go tool oapi-codegen -generate types -package pushapi -o internal/generated/push/api.gen.go contracts/openapi/push-service.openapi.yaml
+	go generate ./internal/usecase/... ./internal/http/... ./internal/worker/...
 
 build:
 	go build -o bin/trip-service ./cmd/service
@@ -49,3 +50,8 @@ tools-check:
 	go tool mockgen -version
 	go tool goose -version
 	golangci-lint version
+
+.PHONY: explain-stale
+explain-stale:
+	@test -n "$(TEST_DATABASE_URL)" || (echo "TEST_DATABASE_URL is required"; exit 1)
+	go test -tags=integration -run '^TestExplainStale$$' -count=1 -v ./internal/repository/trip

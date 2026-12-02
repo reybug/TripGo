@@ -40,8 +40,15 @@ func run() error {
 	stop()
 	cleanup, cancel := context.WithTimeout(context.Background(), c.ShutdownTimeout)
 	defer cancel()
-	if shutdownErr := app.Shutdown(cleanup); shutdownErr != nil {
-		return shutdownErr
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- app.Shutdown(cleanup) }()
+	select {
+	case shutdownErr := <-shutdownDone:
+		if shutdownErr != nil {
+			return shutdownErr
+		}
+	case <-cleanup.Done():
+		return fmt.Errorf("shutdown deadline: %w", cleanup.Err())
 	}
 	return err
 }

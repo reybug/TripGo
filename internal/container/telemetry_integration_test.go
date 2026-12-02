@@ -132,7 +132,7 @@ func TestTelemetryExport(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "100")
 	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "60000")
-	cfg := config.Config{HTTPAddr: "127.0.0.1:0", DatabaseURL: dbURL, ServiceName: "trip-service", ServiceVersion: "test", OTLPProtocol: "http/protobuf", Sampler: "always_on", MaxConns: 10, MinConns: 0, MaxConnLifetime: time.Minute, ConnectTimeout: time.Second, QueryTimeout: 5 * time.Second, ShutdownTimeout: time.Second, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second}
+	cfg := config.Config{PositionCheckInterval: time.Minute, PositionStaleAfter: time.Minute, PositionWorkers: 2, PositionQueueSize: 10, PushRequestTimeout: time.Second, PushHTTPURL: collector.URL, HTTPAddr: "127.0.0.1:0", DatabaseURL: dbURL, ServiceName: "trip-service", ServiceVersion: "test", OTLPProtocol: "http/protobuf", Sampler: "always_on", MaxConns: 10, MinConns: 0, MaxConnLifetime: time.Minute, ConnectTimeout: time.Second, QueryTimeout: 5 * time.Second, ShutdownTimeout: time.Second, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second}
 	app, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

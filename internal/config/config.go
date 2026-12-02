@@ -10,6 +10,9 @@ import (
 )
 
 type Config struct {
+	PositionCheckInterval, PositionStaleAfter, PushRequestTimeout              time.Duration
+	PositionWorkers, PositionQueueSize                                         int
+	PushHTTPURL                                                                string
 	ServiceName, ServiceVersion, OTLPProtocol, Sampler                         string
 	SamplingRatio                                                              float64
 	HTTPAddr, DatabaseURL                                                      string
@@ -76,6 +79,9 @@ func Load() (Config, error) {
 	if err = loadTelemetry(&c); err != nil {
 		return c, err
 	}
+	if err = loadPositions(&c); err != nil {
+		return c, err
+	}
 	return c, nil
 }
 
@@ -124,4 +130,30 @@ func loadTelemetry(c *Config) error {
 	}
 
 	return nil
+}
+
+func loadPositions(c *Config) error {
+	for name, dest := range map[string]*time.Duration{"POSITION_CHECK_INTERVAL": &c.PositionCheckInterval, "POSITION_STALE_AFTER": &c.PositionStaleAfter, "PUSH_REQUEST_TIMEOUT": &c.PushRequestTimeout} {
+		value, err := required(name)
+		if err != nil {
+			return err
+		}
+		*dest, err = time.ParseDuration(value)
+		if err != nil || *dest <= 0 {
+			return fmt.Errorf("%s must be a positive duration", name)
+		}
+	}
+	for name, dest := range map[string]*int{"POSITION_WORKERS": &c.PositionWorkers, "POSITION_QUEUE_SIZE": &c.PositionQueueSize} {
+		value, err := required(name)
+		if err != nil {
+			return err
+		}
+		*dest, err = strconv.Atoi(value)
+		if err != nil || *dest <= 0 {
+			return fmt.Errorf("%s must be a positive integer", name)
+		}
+	}
+	var err error
+	c.PushHTTPURL, err = required("PUSH_HTTP_URL")
+	return err
 }

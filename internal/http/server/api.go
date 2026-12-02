@@ -12,15 +12,19 @@ import (
 	"github.com/reybug/TripGo/internal/http/trip/create"
 	"github.com/reybug/TripGo/internal/http/trip/finish"
 	"github.com/reybug/TripGo/internal/http/trip/get"
+	"github.com/reybug/TripGo/internal/http/trip/listpositions"
+	"github.com/reybug/TripGo/internal/http/trip/saveposition"
 )
 
 type API struct {
-	create  *create.Handler
-	get     *get.Handler
-	finish  *finish.Handler
-	db      readiness
-	timeout time.Duration
-	logger  *slog.Logger
+	savePosition  *saveposition.Handler
+	listPositions *listpositions.Handler
+	create        *create.Handler
+	get           *get.Handler
+	finish        *finish.Handler
+	db            readiness
+	timeout       time.Duration
+	logger        *slog.Logger
 }
 
 func New(c *create.Handler, g *get.Handler, f *finish.Handler, db readiness, timeout time.Duration, logger *slog.Logger) *API {
@@ -53,4 +57,17 @@ func (a *API) Ready(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) Invalid(w http.ResponseWriter, r *http.Request, _ error) {
 	response.Error(w, r, &domain.ValidationError{Field: "request", Message: "invalid parameter"}, a.logger)
+}
+
+func (a *API) SetPositions(save *saveposition.Handler, list *listpositions.Handler) {
+	a.savePosition = save
+	a.listPositions = list
+}
+
+func (a *API) CreateTripPosition(w http.ResponseWriter, r *http.Request, id api.TripId) {
+	a.savePosition.Handle(w, r, id)
+}
+
+func (a *API) ListTripPositions(w http.ResponseWriter, r *http.Request, id api.TripId) {
+	a.listPositions.Handle(w, r, id)
 }

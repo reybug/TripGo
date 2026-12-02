@@ -49,7 +49,7 @@ func (r *Repository) Save(ctx context.Context, t model.Trip) error {
 func (r *Repository) Fetch(ctx context.Context, id uuid.UUID, lock bool) (model.Trip, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	q := builder().Select("id", "user_id", "driver_id", "start_latitude", "start_longitude", "end_latitude", "end_longitude", "price", "status", "started_at", "finished_at").From("trips").Where(sq.Eq{"id": id})
+	q := builder().Select("id", "user_id", "driver_id", "start_latitude", "start_longitude", "end_latitude", "end_longitude", "price", "status", "started_at", "finished_at", "last_position_at").From("trips").Where(sq.Eq{"id": id})
 	if lock {
 		q = q.Suffix("FOR UPDATE")
 	}
@@ -58,7 +58,7 @@ func (r *Repository) Fetch(ctx context.Context, id uuid.UUID, lock bool) (model.
 		return model.Trip{}, fmt.Errorf("build get trip: %w", err)
 	}
 	var t model.Trip
-	err = r.executor(ctx).QueryRow(ctx, query, args...).Scan(&t.ID, &t.UserID, &t.DriverID, &t.StartPoint.Latitude, &t.StartPoint.Longitude, &t.EndPoint.Latitude, &t.EndPoint.Longitude, &t.Price, &t.Status, &t.StartedAt, &t.FinishedAt)
+	err = r.executor(ctx).QueryRow(ctx, query, args...).Scan(&t.ID, &t.UserID, &t.DriverID, &t.StartPoint.Latitude, &t.StartPoint.Longitude, &t.EndPoint.Latitude, &t.EndPoint.Longitude, &t.Price, &t.Status, &t.StartedAt, &t.FinishedAt, &t.LastPositionAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, domain.ErrTripNotFound
 	}
@@ -69,6 +69,10 @@ func (r *Repository) Fetch(ctx context.Context, id uuid.UUID, lock bool) (model.
 	if t.FinishedAt != nil {
 		v := t.FinishedAt.UTC()
 		t.FinishedAt = &v
+	}
+	if t.LastPositionAt != nil {
+		v := t.LastPositionAt.UTC()
+		t.LastPositionAt = &v
 	}
 	return t, nil
 }

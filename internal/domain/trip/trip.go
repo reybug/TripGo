@@ -65,6 +65,7 @@ type Trip struct {
 	Status               Status
 	StartedAt            time.Time
 	FinishedAt           *time.Time
+	LastPositionAt       *time.Time
 }
 
 func (t *Trip) Finish(at time.Time) error {
