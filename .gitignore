@@ -6,3 +6,9 @@
 bin/
 
 .DS_Store
+
+coverage.out
+trip.json
+coverage-business.out
+
+/coverage
