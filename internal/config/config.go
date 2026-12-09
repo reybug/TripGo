@@ -6,20 +6,25 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
 type Config struct {
-	PositionCheckInterval, PositionStaleAfter, PushRequestTimeout              time.Duration
-	PositionWorkers, PositionQueueSize                                         int
-	PushHTTPURL                                                                string
-	ServiceName, ServiceVersion, OTLPProtocol, Sampler                         string
-	SamplingRatio                                                              float64
-	HTTPAddr, DatabaseURL                                                      string
-	LogLevel                                                                   slog.Level
-	ShutdownTimeout, ReadTimeout, ReadHeaderTimeout, WriteTimeout, IdleTimeout time.Duration
-	ConnectTimeout, QueryTimeout, MaxConnLifetime                              time.Duration
-	MaxConns, MinConns                                                         int32
+	PushTransport, GRPCAddr, PushGRPCAddr, EventsTopic, CommandsTopic, DLQTopic, ConsumerGroup string
+	Brokers                                                                                    []string
+	BrokerTimeout, ConsumerReconnectInterval, ConsumerLagInterval                              time.Duration
+	ConsumerWorkers                                                                            int
+	PositionCheckInterval, PositionStaleAfter, PushRequestTimeout                              time.Duration
+	PositionWorkers, PositionQueueSize                                                         int
+	PushHTTPURL                                                                                string
+	ServiceName, ServiceVersion, OTLPProtocol, Sampler                                         string
+	SamplingRatio                                                                              float64
+	HTTPAddr, DatabaseURL                                                                      string
+	LogLevel                                                                                   slog.Level
+	ShutdownTimeout, ReadTimeout, ReadHeaderTimeout, WriteTimeout, IdleTimeout                 time.Duration
+	ConnectTimeout, QueryTimeout, MaxConnLifetime                                              time.Duration
+	MaxConns, MinConns                                                                         int32
 }
 
 func Load() (Config, error) {
@@ -80,6 +85,9 @@ func Load() (Config, error) {
 		return c, err
 	}
 	if err = loadPositions(&c); err != nil {
+		return c, err
+	}
+	if err = loadEvents(&c); err != nil {
 		return c, err
 	}
 	return c, nil
@@ -156,4 +164,60 @@ func loadPositions(c *Config) error {
 	var err error
 	c.PushHTTPURL, err = required("PUSH_HTTP_URL")
 	return err
+}
+
+func loadEvents(c *Config) error {
+	var err error
+	c.PushTransport, err = required("PUSH_TRANSPORT")
+	if err != nil {
+		return err
+	}
+	if c.PushTransport != "grpc" && c.PushTransport != "http" {
+		return fmt.Errorf("PUSH_TRANSPORT must be grpc or http")
+	}
+	for name, dest := range map[string]*string{"GRPC_ADDR": &c.GRPCAddr, "PUSH_GRPC_ADDR": &c.PushGRPCAddr, "TRIP_EVENTS_TOPIC": &c.EventsTopic, "TRIP_COMMANDS_TOPIC": &c.CommandsTopic, "TRIP_COMMANDS_DLQ_TOPIC": &c.DLQTopic, "CONSUMER_GROUP": &c.ConsumerGroup} {
+		value, err := required(name)
+		if err != nil {
+			return err
+		}
+		*dest = value
+	}
+	for _, address := range []string{c.GRPCAddr, c.PushGRPCAddr} {
+		if _, _, err := net.SplitHostPort(address); err != nil {
+			return fmt.Errorf("invalid gRPC address: %w", err)
+		}
+	}
+	brokers, err := required("BROKER_BROKERS")
+	if err != nil {
+		return err
+	}
+	for _, broker := range strings.Split(brokers, ",") {
+		broker = strings.TrimSpace(broker)
+		if _, _, err = net.SplitHostPort(broker); err != nil {
+			return fmt.Errorf("BROKER_BROKERS: %w", err)
+		}
+		c.Brokers = append(c.Brokers, broker)
+	}
+	for name, dest := range map[string]*time.Duration{"BROKER_REQUEST_TIMEOUT": &c.BrokerTimeout, "CONSUMER_RECONNECT_INTERVAL": &c.ConsumerReconnectInterval, "CONSUMER_LAG_INTERVAL": &c.ConsumerLagInterval} {
+		raw, e := required(name)
+		if e != nil {
+			return e
+		}
+		*dest, e = time.ParseDuration(raw)
+		if e != nil || *dest <= 0 {
+			return fmt.Errorf("%s must be a positive duration", name)
+		}
+	}
+	if c.BrokerTimeout < time.Second {
+		return fmt.Errorf("BROKER_REQUEST_TIMEOUT must be at least 1s")
+	}
+	raw, err := required("CONSUMER_WORKERS")
+	if err != nil {
+		return err
+	}
+	c.ConsumerWorkers, err = strconv.Atoi(raw)
+	if err != nil || c.ConsumerWorkers < 1 || c.ConsumerWorkers > 64 {
+		return fmt.Errorf("CONSUMER_WORKERS must be between 1 and 64")
+	}
+	return nil
 }

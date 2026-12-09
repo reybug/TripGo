@@ -66,7 +66,10 @@ func TestPositionsHTTPAndPush(t *testing.T) {
 		w.WriteHeader(202)
 	}))
 	defer push.Close()
-	cfg := config.Config{PositionCheckInterval: 20 * time.Millisecond, PositionStaleAfter: 100 * time.Millisecond, PositionWorkers: 2, PositionQueueSize: 10, PushRequestTimeout: time.Second, PushHTTPURL: push.URL, HTTPAddr: "127.0.0.1:0", DatabaseURL: dbURL, ServiceName: "trip-service", ServiceVersion: "test", OTLPProtocol: "http/protobuf", Sampler: "always_on", MaxConns: 10, MaxConnLifetime: time.Minute, ConnectTimeout: time.Second, QueryTimeout: 5 * time.Second, ShutdownTimeout: 2 * time.Second, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second}
+	cfg := config.Config{
+		PushTransport: "http", GRPCAddr: testAddress, Brokers: []string{"127.0.0.1:1"}, BrokerTimeout: time.Second, ConsumerWorkers: 1, ConsumerReconnectInterval: time.Second, ConsumerLagInterval: time.Second, EventsTopic: "trip.events.v1", CommandsTopic: "trip.commands.v1", DLQTopic: "trip.commands.v1.dlq", ConsumerGroup: "lab04-integration",
+		PositionCheckInterval: 20 * time.Millisecond, PositionStaleAfter: 100 * time.Millisecond, PositionWorkers: 2, PositionQueueSize: 10, PushRequestTimeout: time.Second, PushHTTPURL: push.URL, HTTPAddr: testAddress, DatabaseURL: dbURL, ServiceName: "trip-service", ServiceVersion: "test", OTLPProtocol: "http/protobuf", Sampler: "always_on", MaxConns: 10, MaxConnLifetime: time.Minute, ConnectTimeout: time.Second, QueryTimeout: 5 * time.Second, ShutdownTimeout: 2 * time.Second, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second,
+	}
 	app, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

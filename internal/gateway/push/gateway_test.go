@@ -33,7 +33,7 @@ func TestGateway(t *testing.T) {
 			}
 			w.WriteHeader(status)
 		}))
-		gateway, err := push.New(server.URL, time.Second, time.Minute, noop.NewTracerProvider())
+		gateway, err := push.NewHTTP(server.URL, time.Second, time.Minute, noop.NewTracerProvider())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func TestGateway(t *testing.T) {
 func TestTransportError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	server.Close()
-	gateway, err := push.New(server.URL, time.Second, time.Minute, noop.NewTracerProvider())
+	gateway, err := push.NewHTTP(server.URL, time.Second, time.Minute, noop.NewTracerProvider())
 	if err != nil {
 		t.Fatal(err)
 	}

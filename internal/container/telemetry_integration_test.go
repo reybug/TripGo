@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,10 +24,16 @@ import (
 	"github.com/pressly/goose/v3"
 	collectormetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	collectortraces "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	reflectpb "google.golang.org/grpc/reflection/grpc_reflection_v1"
+	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/reybug/TripGo/internal/config"
 	api "github.com/reybug/TripGo/internal/generated"
+	trippb "github.com/reybug/TripGo/internal/generated/trip/v1"
 )
 
 type collectorData struct {
@@ -132,7 +139,10 @@ func TestTelemetryExport(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "100")
 	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "60000")
-	cfg := config.Config{PositionCheckInterval: time.Minute, PositionStaleAfter: time.Minute, PositionWorkers: 2, PositionQueueSize: 10, PushRequestTimeout: time.Second, PushHTTPURL: collector.URL, HTTPAddr: "127.0.0.1:0", DatabaseURL: dbURL, ServiceName: "trip-service", ServiceVersion: "test", OTLPProtocol: "http/protobuf", Sampler: "always_on", MaxConns: 10, MinConns: 0, MaxConnLifetime: time.Minute, ConnectTimeout: time.Second, QueryTimeout: 5 * time.Second, ShutdownTimeout: time.Second, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second}
+	cfg := config.Config{
+		PushTransport: "http", GRPCAddr: testAddress, Brokers: []string{"127.0.0.1:1"}, BrokerTimeout: time.Second, ConsumerWorkers: 1, ConsumerReconnectInterval: time.Second, ConsumerLagInterval: time.Second, EventsTopic: "trip.events.v1", CommandsTopic: "trip.commands.v1", DLQTopic: "trip.commands.v1.dlq", ConsumerGroup: "lab04-integration",
+		PositionCheckInterval: time.Minute, PositionStaleAfter: time.Minute, PositionWorkers: 2, PositionQueueSize: 10, PushRequestTimeout: time.Second, PushHTTPURL: collector.URL, HTTPAddr: testAddress, DatabaseURL: dbURL, ServiceName: "trip-service", ServiceVersion: "test", OTLPProtocol: "http/protobuf", Sampler: "always_on", MaxConns: 10, MinConns: 0, MaxConnLifetime: time.Minute, ConnectTimeout: time.Second, QueryTimeout: 5 * time.Second, ShutdownTimeout: time.Second, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second,
+	}
 	app, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -144,9 +154,34 @@ func TestTelemetryExport(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	listener := bufconn.Listen(1 << 20)
+	go func() { _ = app.grpcServer.Serve(listener) }()
+	conn, err := grpc.NewClient("passthrough:///test", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	health, err := healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{Service: trippb.TripService_ServiceDesc.ServiceName})
+	if err != nil || health.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+		t.Fatal(health, err)
+	}
+	stream, err := reflectpb.NewServerReflectionClient(conn).ServerReflectionInfo(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.Send(&reflectpb.ServerReflectionRequest{MessageRequest: &reflectpb.ServerReflectionRequest_ListServices{ListServices: ""}}); err != nil {
+		t.Fatal(err)
+	}
+	services, err := stream.Recv()
+	if err != nil || services.GetListServicesResponse() == nil {
+		t.Fatal(services, err)
+	}
+	if err = stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(app.server.Handler)
 	defer server.Close()
-	body := map[string]any{"user_id": uuid.NewString(), "driver_id": uuid.NewString(), "start_point": map[string]float64{"latitude": 0, "longitude": 0}, "end_point": map[string]float64{"latitude": 0, "longitude": 0}, "price": 10}
+	body := map[string]any{"user_id": uuid.NewString(), "driver_id": uuid.NewString(), "start_point": testPoint{}, "end_point": testPoint{}, "price": 10}
 	create := func() api.Trip {
 		t.Helper()
 		raw, err := json.Marshal(body)
@@ -173,6 +208,10 @@ func TestTelemetryExport(t *testing.T) {
 		return trip
 	}
 	trip := create()
+	remote, err := trippb.NewTripServiceClient(conn).GetTrip(ctx, &trippb.GetTripRequest{TripId: trip.Id.String()})
+	if err != nil || remote.GetId() != trip.Id.String() || remote.GetPrice() != trip.Price {
+		t.Fatal(remote, err)
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/api/v1/trips/"+trip.Id.String()+"/finish", nil)
 	if err != nil {
 		t.Fatal(err)

@@ -32,23 +32,23 @@ type TransportError struct{ Err error }
 func (e *TransportError) Error() string { return fmt.Sprintf("push transport: %v", e.Err) }
 func (e *TransportError) Unwrap() error { return e.Err }
 
-type Gateway struct {
+type HTTPGateway struct {
 	client    *http.Client
 	transport *http.Transport
 	url       string
 }
 
-func New(address string, timeout, idle time.Duration, tp trace.TracerProvider) (*Gateway, error) {
+func NewHTTP(address string, timeout, idle time.Duration, tp trace.TracerProvider) (*HTTPGateway, error) {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, fmt.Errorf("PUSH_HTTP_URL must be an HTTP or HTTPS URL")
 	}
 	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: timeout}).DialContext, TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout, IdleConnTimeout: idle, MaxIdleConns: 100, MaxIdleConnsPerHost: 100}
 	client := &http.Client{Timeout: timeout, Transport: otelhttp.NewTransport(transport, otelhttp.WithTracerProvider(tp), otelhttp.WithMeterProvider(noop.NewMeterProvider()), otelhttp.WithPropagators(propagation.TraceContext{})), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Gateway{client: client, transport: transport, url: strings.TrimRight(address, "/") + "/api/v1/push"}, nil
+	return &HTTPGateway{client: client, transport: transport, url: strings.TrimRight(address, "/") + "/api/v1/push"}, nil
 }
 
-func (g *Gateway) RequestPosition(ctx context.Context, value model.StaleTrip) (err error) {
+func (g *HTTPGateway) RequestPosition(ctx context.Context, value model.StaleTrip) (err error) {
 	data := map[string]string{"trip_id": value.TripID.String()}
 	body, err := json.Marshal(api.PushRequest{RequestId: uuid.NewString(), RecipientId: value.DriverID, Kind: api.REQUESTPOSITION, Data: &data})
 	if err != nil {
@@ -72,4 +72,4 @@ func (g *Gateway) RequestPosition(ctx context.Context, value model.StaleTrip) (e
 	}
 	return nil
 }
-func (g *Gateway) Close() { g.transport.CloseIdleConnections() }
+func (g *HTTPGateway) Close() { g.transport.CloseIdleConnections() }
