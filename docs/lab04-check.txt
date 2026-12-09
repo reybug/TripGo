@@ -1,0 +1,43 @@
+Лабораторная работа 4 — проверка на окружении tripgo-lab-04, 09.12.2026
+
+make generate: успешно.
+make lint: 0 issues.
+make test: успешно, -race -count=2. Покрытие domain/usecase — 97,3%.
+make migrate: версия 5.
+make test-integration: успешно, -race -count=2.
+
+Отдельно подтверждён тест с настоящими Kafka и PostgreSQL:
+TestRealBrokerCommandsAndEvent — PASS.
+Валидная команда создаёт поездку; дубли не создают новые поездки.
+Ошибка отправляется в DLQ, последующая команда в той же партиции обрабатывается.
+Событие завершения прочитано из брокера; закоммиченный лаг группы — 0.
+Тестовые схемы, топики и группа удалены после проверки.
+
+Ручная проверка через Redpanda Console:
+command_id: e0cf0486-47ec-4121-8e3b-0bba2b67d194
+Две одинаковые команды записаны в партицию 1, оффсеты 0 и 1.
+Создана одна поездка: c825e16c-42e3-419c-8331-cfb071c3bfca.
+В processed_commands — одна запись, поездка по водителю — одна.
+Ошибочная команда с command_id=not-a-uuid записана в партицию 1, оффсет 2.
+В DLQ сохранены исходные ключ, тело и content-type; добавлены все 6 заголовков dlq.*.
+dlq.reason=validation, dlq.error=invalid command JSON: invalid UUID length: 10.
+
+Проверка работающего сервиса:
+HTTP GetTrip и gRPC GetTrip возвращают одинаковые id, driver_id и price.
+Через gRPC сохранена координата и получен маршрут.
+Через gRPC поездка завершена; HTTP подтверждает completed и finished_at.
+Повторный FinishTrip возвращает FailedPrecondition.
+Событие trip.completed имеет ключ trip_id; event_id в JSON и заголовке совпадает:
+08690d8f-7db6-43f7-8867-47e4b04f314b.
+
+Метрики приложения после ручной проверки:
+tripgo.commands.consumed: ok=1, duplicate=1, dlq=1.
+tripgo.consumer.lag=0.
+tripgo.events.published: event_type=trip.completed, result=ok, значение 1.
+rpc.client.duration: SendPush, rpc.grpc.status_code=OK; 9 вызовов к моменту снимка.
+Тестовая поездка завершена, активных демонстрационных поездок не оставлено.
+
+Скриншоты:
+docs/screenshots/lab04-dlq.jpg
+docs/screenshots/lab04-event.jpg
+docs/screenshots/lab04-event-headers.jpg

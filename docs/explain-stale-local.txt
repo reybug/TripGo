@@ -1,0 +1,12 @@
+=== RUN   TestExplainStale
+    explain_integration_test.go:102: Index Scan using trips_stale_active_idx on trips  (cost=0.29..308.21 rows=1667 width=40) (actual time=0.010..0.014 rows=10.00 loops=1)
+    explain_integration_test.go:102:   Index Cond: (COALESCE(last_position_at, started_at) < ('2026-11-30 20:51:44.090256+05'::timestamp with time zone - '00:01:00'::interval))
+    explain_integration_test.go:102:   Index Searches: 1
+    explain_integration_test.go:102:   Buffers: shared hit=3
+    explain_integration_test.go:102: Planning:
+    explain_integration_test.go:102:   Buffers: shared hit=73
+    explain_integration_test.go:102: Planning Time: 4.318 ms
+    explain_integration_test.go:102: Execution Time: 0.032 ms
+--- PASS: TestExplainStale (0.39s)
+PASS
+ok  	github.com/reybug/TripGo/internal/repository/trip	0.698s
